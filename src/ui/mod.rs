@@ -157,7 +157,7 @@ fn render_node_summary(app: &App, frame: &mut Frame, area: Rect) {
     block.render(area, frame.buffer_mut());
 
     let mut services: Vec<_> = state.services.iter().collect();
-    services.sort_by(|(left, _), (right, _)| left.cmp(right));
+    services.sort_by_key(|(name, _)| name.as_str());
     let mut service_spans = vec![Span::styled(
         "SERVICES  ",
         Style::default().fg(Color::DarkGray),

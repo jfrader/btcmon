@@ -408,10 +408,10 @@ impl LndNode {
                     Ok((count, status)) => (count, status),
                     Err(e) => (None, Some(format!("request {}", e))),
                 };
-                let watchtower_server_online = match self.get_watchtower_server_status().await {
-                    Ok(status) => status,
-                    Err(_) => None,
-                };
+                let watchtower_server_online = self
+                    .get_watchtower_server_status()
+                    .await
+                    .unwrap_or_default();
 
                 let new_status = if info.synced_to_chain && info.synced_to_graph {
                     NodeStatus::Online

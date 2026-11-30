@@ -31,18 +31,13 @@ pub struct NodeChannel<E> {
     pub receiver: Arc<Mutex<UnboundedReceiver<E>>>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum NodeStatus {
     Online,
+    #[default]
     Offline,
     Connecting,
     Synchronizing,
-}
-
-impl Default for NodeStatus {
-    fn default() -> Self {
-        NodeStatus::Offline
-    }
 }
 
 impl fmt::Display for NodeStatus {

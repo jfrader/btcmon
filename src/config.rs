@@ -142,17 +142,17 @@ impl AppConfig {
         let config_file = match (argv.contains_key("c"), argv.contains_key("config")) {
             (true, false) => argv
                 .get("c")
-                .and_then(|v| Some(v.first().unwrap().as_str()))
+                .map(|v| v.first().unwrap().as_str())
                 .unwrap()
                 .to_string(),
             (false, true) | (true, true) => argv
                 .get("config")
-                .and_then(|v| Some(v.first().unwrap().as_str()))
+                .map(|v| v.first().unwrap().as_str())
                 .unwrap()
                 .to_string(),
             _ => match home_path {
                 Some(home_path) => {
-                    default_config_file = vec![home_path, "/.btcmon/btcmon.toml"].join("");
+                    default_config_file = [home_path, "/.btcmon/btcmon.toml"].join("");
                     default_config_file
                 }
                 _ => default_config_file,
@@ -163,10 +163,7 @@ impl AppConfig {
 
         let args = argv.clone();
         for key in argv.into_keys() {
-            if let Some(value) = args
-                .get(&key)
-                .and_then(|v| Some(v.first().unwrap().as_str()))
-            {
+            if let Some(value) = args.get(&key).map(|v| v.first().unwrap().as_str()) {
                 match key.as_str() {
                     "price.enabled" | "fees.enabled" | "streamer_mode" | "touch.enabled"
                     | "touch.swap_xy" | "touch.invert_x" | "touch.invert_y" => {

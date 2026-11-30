@@ -223,20 +223,6 @@ impl BitcoinCore {
         sender: UnboundedSender<Event>,
         index: usize,
     ) -> Result<GetBlockchainInfoResult> {
-        let _ = sender.send(Event::NodeUpdate(
-            index,
-            Arc::new(|mut state| {
-                if state.status == NodeStatus::Offline {
-                    state.status = NodeStatus::Connecting;
-                    *state
-                        .services
-                        .entry("RPC".to_string())
-                        .or_insert(NodeStatus::Connecting) = NodeStatus::Connecting;
-                }
-                state
-            }),
-        ));
-
         match self.rpc_client.get_blockchain_info() {
             Ok(blockchain_info) => {
                 let peers = self
@@ -307,7 +293,14 @@ impl BitcoinCore {
 
                 Ok(blockchain_info)
             }
-            Err(e) => Err(e.into()),
+            Err(error) => {
+                let message = format!("RPC: {error}");
+                let _ = sender.send(Event::NodeUpdate(
+                    index,
+                    Arc::new(move |state| rpc_failure(state, message.clone())),
+                ));
+                Err(error.into())
+            }
         }
     }
 
@@ -341,32 +334,33 @@ impl BitcoinCore {
 
                 if let Some(ref msg) = recv {
                     match msg {
-                        Ok(SocketMessage::Message(msg)) => match msg {
-                            bitcoincore_zmq::Message::HashBlock(hash, _) => {
-                                let hash = hash.to_string();
+                        Ok(SocketMessage::Message(bitcoincore_zmq::Message::HashBlock(
+                            hash,
+                            _,
+                        ))) => {
+                            let hash = hash.to_string();
 
-                                let _ = sender.send(Event::NodeUpdate(
-                                    index,
-                                    Arc::new(move |mut state| {
-                                        let widget_state = state
-                                            .widget_state
-                                            .as_any()
-                                            .downcast_ref::<BitcoinCoreWidgetState>()
-                                            .unwrap();
-                                        if widget_state.last_hash != hash {
-                                            state.height += 1;
-                                            let mut next = widget_state.clone();
-                                            next.last_hash = hash.clone();
-                                            state.widget_state = Box::new(next);
-                                        }
+                            let _ = sender.send(Event::NodeUpdate(
+                                index,
+                                Arc::new(move |mut state| {
+                                    let widget_state = state
+                                        .widget_state
+                                        .as_any()
+                                        .downcast_ref::<BitcoinCoreWidgetState>()
+                                        .unwrap();
+                                    if widget_state.last_hash != hash {
+                                        state.height += 1;
+                                        let mut next = widget_state.clone();
+                                        next.last_hash = hash.clone();
+                                        state.widget_state = Box::new(next);
+                                    }
 
-                                        state.last_hash_instant = Some(Instant::now());
-                                        state
-                                    }),
-                                ));
-                            }
-                            _ => {}
-                        },
+                                    state.last_hash_instant = Some(Instant::now());
+                                    state
+                                }),
+                            ));
+                        }
+                        Ok(SocketMessage::Message(_)) => {}
                         Ok(SocketMessage::Event(event)) => match event.event {
                             SocketEvent::Disconnected { .. } => {
                                 let _ = sender.send(Event::NodeUpdate(
@@ -472,6 +466,15 @@ impl BitcoinCore {
     }
 }
 
+fn rpc_failure(mut state: NodeState, message: String) -> NodeState {
+    state.status = NodeStatus::Offline;
+    state.message = message;
+    state
+        .services
+        .insert("RPC".to_string(), NodeStatus::Offline);
+    state
+}
+
 #[async_trait]
 impl NodeProvider for BitcoinCore {
     async fn init(&mut self, thread: AppThread, index: usize) -> Result<()> {
@@ -494,6 +497,7 @@ impl NodeProvider for BitcoinCore {
                 state
                     .services
                     .insert("ZMQ".to_string(), NodeStatus::Offline);
+                state.status = NodeStatus::Connecting;
                 state
             }),
         ));
@@ -521,5 +525,25 @@ impl NodeProvider for BitcoinCore {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rpc_failure;
+    use crate::node::{NodeState, NodeStatus};
+
+    #[test]
+    fn rpc_failure_marks_the_node_and_service_offline() {
+        let mut state = NodeState::new();
+        state.status = NodeStatus::Online;
+        state.services.insert("RPC".to_string(), NodeStatus::Online);
+        state.message = "Initializing Bitcoin Core...".to_string();
+
+        let state = rpc_failure(state, "RPC: HTTP 401".to_string());
+
+        assert_eq!(state.status, NodeStatus::Offline);
+        assert_eq!(state.services.get("RPC"), Some(&NodeStatus::Offline));
+        assert_eq!(state.message, "RPC: HTTP 401");
     }
 }
