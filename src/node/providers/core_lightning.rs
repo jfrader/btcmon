@@ -305,6 +305,7 @@ impl CoreLightning {
     pub fn new(settings: &CoreLightningSettings) -> Self {
         let client = Client::builder()
             .danger_accept_invalid_certs(true)
+            .timeout(Duration::from_secs(10))
             .build()
             .unwrap();
 
@@ -429,10 +430,12 @@ impl CoreLightning {
                 info.num_pending_channels,
                 info.num_inactive_channels,
             ));
-        let (num_watchtowers, watchtower_status) = match self.fetch_watchtowers().await {
-            Ok((count, status)) => (count, status),
-            Err(e) => (None, Some(format!("request {}", e))),
-        };
+        let (num_watchtowers, watchtower_status) =
+            match time::timeout(Duration::from_secs(5), self.fetch_watchtowers()).await {
+                Ok(Ok((count, status))) => (count, status),
+                Ok(Err(e)) => (None, Some(format!("request {}", e))),
+                Err(_) => (None, Some("watchtower RPC timed out".to_string())),
+            };
 
         Ok(NodeInfo {
             status: NodeStatus::Online,
